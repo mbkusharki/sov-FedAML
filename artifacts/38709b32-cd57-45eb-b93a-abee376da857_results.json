@@ -1,0 +1,222 @@
+{
+  "simulation_id": "38709b32-cd57-45eb-b93a-abee376da857",
+  "seeds": [
+    42
+  ],
+  "alpha": 0.5,
+  "rounds": 3,
+  "dp_mode": "opacus",
+  "aggregated_history": {
+    "f1_mean": [
+      0.07370184254606366,
+      0.05825242718446602,
+      0.04887585532746823
+    ],
+    "f1_std": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "baseline_f1_mean": 0.6909622061965812,
+    "baseline_f1_std": 0.0,
+    "precision_mean": [
+      0.038461538461538464,
+      0.031007751937984496,
+      0.025050100200400802
+    ],
+    "precision_std": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "baseline_precision_mean": 0.6729488108798454,
+    "baseline_precision_std": 0.0,
+    "recall_mean": [
+      0.88,
+      0.48,
+      1.0
+    ],
+    "recall_std": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "baseline_recall_mean": 0.8960000000000001,
+    "baseline_recall_std": 0.0,
+    "fnr_mean": [
+      0.12,
+      0.52,
+      0.0
+    ],
+    "fnr_std": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "baseline_fnr_mean": 0.10400000000000001,
+    "baseline_fnr_std": 0.0,
+    "pr_auc_mean": [
+      0.042426093976456074,
+      0.028254913904974574,
+      0.014849418956472425
+    ],
+    "pr_auc_std": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "baseline_pr_auc_mean": 0.6668595828263839,
+    "baseline_pr_auc_std": 0.0,
+    "roc_auc_mean": [
+      0.6567384615384615,
+      0.5282871794871795,
+      0.19265641025641025
+    ],
+    "roc_auc_std": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "baseline_roc_auc_mean": 0.8122010256410256,
+    "baseline_roc_auc_std": 0.0,
+    "rounds": [
+      1,
+      2,
+      3
+    ]
+  },
+  "runs": [
+    {
+      "history": {
+        "f1": [
+          0.07370184254606366,
+          0.05825242718446602,
+          0.04887585532746823
+        ],
+        "precision": [
+          0.038461538461538464,
+          0.031007751937984496,
+          0.025050100200400802
+        ],
+        "recall": [
+          0.88,
+          0.48,
+          1.0
+        ],
+        "fnr": [
+          0.12,
+          0.52,
+          0.0
+        ],
+        "pr_auc": [
+          0.042426093976456074,
+          0.028254913904974574,
+          0.014849418956472425
+        ],
+        "roc_auc": [
+          0.6567384615384615,
+          0.5282871794871795,
+          0.19265641025641025
+        ],
+        "epsilons": [
+          19.31607569328397,
+          19.31607569328397,
+          19.31607569328397
+        ],
+        "baseline_f1": 0.6909622061965812,
+        "baseline_precision": 0.6729488108798454,
+        "baseline_recall": 0.8960000000000001,
+        "baseline_fnr": 0.10400000000000001,
+        "baseline_pr_auc": 0.6668595828263839,
+        "baseline_roc_auc": 0.8122010256410256
+      },
+      "isolated": [
+        {
+          "f1": 0.048828125,
+          "precision": 0.025025025025025027,
+          "recall": 1.0,
+          "fnr": 0.0,
+          "pr_auc": 0.013963394805050369,
+          "roc_auc": 0.11565128205128206
+        },
+        {
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "fnr": 0.0,
+          "pr_auc": 1.0000000000000002,
+          "roc_auc": 1.0
+        },
+        {
+          "f1": 0.4444444444444444,
+          "precision": 0.41379310344827586,
+          "recall": 0.48,
+          "fnr": 0.52,
+          "pr_auc": 0.3203345193268692,
+          "roc_auc": 0.9453538461538462
+        },
+        {
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "fnr": 0.0,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0
+        },
+        {
+          "f1": 0.9615384615384616,
+          "precision": 0.9259259259259259,
+          "recall": 1.0,
+          "fnr": 0.0,
+          "pr_auc": 1.0,
+          "roc_auc": 1.0
+        }
+      ],
+      "banks": [
+        {
+          "short_name": "Bank A",
+          "name": "Bank A (Tier-1 Global Commercial)",
+          "num_nodes": 2558,
+          "num_illicit": 0,
+          "fraud_rate": 0.0
+        },
+        {
+          "short_name": "Bank B",
+          "name": "Bank B (International Corporate)",
+          "num_nodes": 79,
+          "num_illicit": 1,
+          "fraud_rate": 0.012658227848101266
+        },
+        {
+          "short_name": "Bank C",
+          "name": "Bank C (Regional Retail Bank)",
+          "num_nodes": 1202,
+          "num_illicit": 0,
+          "fraud_rate": 0.0
+        },
+        {
+          "short_name": "Bank D",
+          "name": "Bank D (Cross-Border Remittance Hub)",
+          "num_nodes": 54,
+          "num_illicit": 11,
+          "fraud_rate": 0.2037037037037037
+        },
+        {
+          "short_name": "Bank E",
+          "name": "Bank E (Digital VASP / Crypto Gateway)",
+          "num_nodes": 107,
+          "num_illicit": 88,
+          "fraud_rate": 0.822429906542056
+        }
+      ],
+      "final_metrics": {
+        "f1": 0.04887585532746823,
+        "precision": 0.025050100200400802,
+        "recall": 1.0,
+        "fnr": 0.0,
+        "pr_auc": 0.014849418956472425,
+        "roc_auc": 0.19265641025641025
+      }
+    }
+  ]
+}

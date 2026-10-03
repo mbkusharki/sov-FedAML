@@ -1,0 +1,87 @@
+# ==============================================================================
+# SOV-FEDAML: Docker Compose Configuration
+# Professional Local Stack with PostgreSQL and FastAPI Federated Intelligence Hub
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # PostgreSQL Database Service
+  # ----------------------------------------------------------------------------
+  db:
+    image: postgres:16
+    container_name: sov_fedaml_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sov_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sov_secure_password_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-sov_fedaml_db}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks:
+      - sov_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sov_user} -d ${POSTGRES_DB:-sov_fedaml_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  # ----------------------------------------------------------------------------
+  # SOV-FEDAML FastAPI Application & Dashboard
+  # ----------------------------------------------------------------------------
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sov_fedaml_app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      APP_HOST: 0.0.0.0
+      APP_PORT: 8000
+      DEBUG: ${DEBUG:-true}
+      POSTGRES_USER: ${POSTGRES_USER:-sov_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sov_secure_password_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-sov_fedaml_db}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sov_user}:${POSTGRES_PASSWORD:-sov_secure_password_2026}@db:5432/${POSTGRES_DB:-sov_fedaml_db}
+      SYNC_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-sov_user}:${POSTGRES_PASSWORD:-sov_secure_password_2026}@db:5432/${POSTGRES_DB:-sov_fedaml_db}
+      ARTIFACTS_DIR: /app/artifacts
+      STATIC_DIR: /app/app/static
+      TEMPLATES_DIR: /app/app/templates
+      SECRET_KEY: ${SECRET_KEY:-sov_fedaml_super_secret_jwt_key_development_32chars}
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./app:/app/app
+      - ./main.py:/app/main.py
+      - ./dataset.py:/app/dataset.py
+      - ./models.py:/app/models.py
+      - ./federated.py:/app/federated.py
+      - ./evaluate.py:/app/evaluate.py
+    networks:
+      - sov_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  postgres_data:
+    name: sov_fedaml_postgres_data
+
+networks:
+  sov_network:
+    name: sov_fedaml_network
+    driver: bridge

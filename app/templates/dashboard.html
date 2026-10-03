@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SOV-FEDAML | Sovereign Privacy-Preserving AML Hub</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        sovBlue: {
+                            50: '#eef8ff',
+                            500: '#0284c7',
+                            700: '#0369a1',
+                            900: '#082f49',
+                        },
+                        darkBg: '#0b0f19',
+                        cardBg: '#111827',
+                        cardBorder: '#1f2937'
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body class="bg-darkBg text-slate-100 min-h-screen font-sans antialiased selection:bg-cyan-500 selection:text-white">
+
+    <!-- Header Navigation -->
+    <header class="border-b border-cardBorder bg-cardBg/80 backdrop-blur sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-gradient-to-tr from-cyan-600 to-blue-500 p-2 rounded-xl text-white shadow-lg shadow-cyan-500/20">
+                    <i data-lucide="shield-check" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight bg-gradient-to-r from-white via-slate-200 to-cyan-400 bg-clip-text text-transparent">
+                        SOV-FEDAML
+                    </h1>
+                    <p class="text-xs text-slate-400">Sovereign Federated AML & Differential Privacy Hub</p>
+                </div>
+            </div>
+
+            <div class="flex items-center space-x-4 text-xs font-medium">
+                <div id="db-status-badge" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-emerald-950/60 border border-emerald-700/50 text-emerald-400">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span>PostgreSQL Connected</span>
+                </div>
+                <a href="/docs" target="_blank" class="flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+                    <i data-lucide="code" class="w-4 h-4"></i>
+                    <span>Swagger API</span>
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+
+        <!-- Top Metrics Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div class="bg-cardBg border border-cardBorder rounded-2xl p-5 shadow-sm">
+                <div class="flex items-center justify-between text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    <span>Simulations</span>
+                    <i data-lucide="cpu" class="w-4 h-4 text-cyan-400"></i>
+                </div>
+                <div class="mt-3 flex items-baseline justify-between">
+                    <span id="stat-total-sims" class="text-2xl font-black text-white">--</span>
+                    <span class="text-xs text-emerald-400 font-medium" id="stat-completed-sims">0 completed</span>
+                </div>
+            </div>
+
+            <div class="bg-cardBg border border-cardBorder rounded-2xl p-5 shadow-sm">
+                <div class="flex items-center justify-between text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    <span>Sovereign Silos</span>
+                    <i data-lucide="building-2" class="w-4 h-4 text-blue-400"></i>
+                </div>
+                <div class="mt-3 flex items-baseline justify-between">
+                    <span class="text-2xl font-black text-white">5 Banks</span>
+                    <span class="text-xs text-blue-400 font-medium">Dirichlet Non-IID</span>
+                </div>
+            </div>
+
+            <div class="bg-cardBg border border-cardBorder rounded-2xl p-5 shadow-sm">
+                <div class="flex items-center justify-between text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    <span>Differential Privacy</span>
+                    <i data-lucide="lock" class="w-4 h-4 text-purple-400"></i>
+                </div>
+                <div class="mt-3 flex items-baseline justify-between">
+                    <span class="text-2xl font-black text-white">Opacus DP</span>
+                    <span class="text-xs text-purple-400 font-medium">&epsilon; &le; 2.5 (RDP)</span>
+                </div>
+            </div>
+
+            <div class="bg-cardBg border border-cardBorder rounded-2xl p-5 shadow-sm">
+                <div class="flex items-center justify-between text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    <span>Audited Transactions</span>
+                    <i data-lucide="activity" class="w-4 h-4 text-amber-400"></i>
+                </div>
+                <div class="mt-3 flex items-baseline justify-between">
+                    <span id="stat-total-tx" class="text-2xl font-black text-white">--</span>
+                    <span class="text-xs text-amber-400 font-medium" id="stat-flagged-tx">0 flagged</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Layout: Simulation Control & Real-Time Monitoring -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            
+            <!-- Left Column: Experiment Launcher & Bank Taxonomy (5 cols) -->
+            <div class="lg:col-span-4 space-y-6">
+                <!-- Experiment Launcher -->
+                <div class="bg-cardBg border border-cardBorder rounded-2xl p-6 shadow-md">
+                    <div class="flex items-center justify-between pb-4 border-b border-cardBorder">
+                        <div class="flex items-center space-x-2">
+                            <i data-lucide="play" class="w-5 h-5 text-cyan-400"></i>
+                            <h2 class="font-bold text-slate-100">Launch Simulation</h2>
+                        </div>
+                        <span class="text-xs px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800">FedAvg</span>
+                    </div>
+
+                    <form id="simulation-form" class="mt-4 space-y-4 text-xs">
+                        <div>
+                            <label class="block text-slate-400 font-medium mb-1">Experiment Name</label>
+                            <input type="text" id="sim-name" value="SOV-FEDAML Production Benchmark" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-slate-400 font-medium mb-1">Rounds</label>
+                                <input type="number" id="sim-rounds" value="15" min="1" max="100" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 font-medium mb-1">Dirichlet &alpha;</label>
+                                <input type="number" id="sim-alpha" value="0.5" step="0.1" min="0.05" max="10" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-slate-400 font-medium mb-1">DP Mode</label>
+                                <select id="sim-dp-mode" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+                                    <option value="opacus" selected>Opacus (DP-SGD)</option>
+                                    <option value="client_dp">Client-Level Gaussian</option>
+                                    <option value="none">None (Baseline)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 font-medium mb-1">Noise (&sigma;)</label>
+                                <input type="number" id="sim-noise" value="0.5" step="0.1" min="0.0" max="5.0" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-slate-400 font-medium mb-1">Random Seeds (Space-separated)</label>
+                            <input type="text" id="sim-seeds" value="42 101 2024" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+                        </div>
+
+                        <button type="submit" id="btn-submit-sim" class="w-full py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-semibold rounded-lg shadow-lg shadow-cyan-600/30 flex items-center justify-center space-x-2 transition">
+                            <i data-lucide="play" class="w-4 h-4"></i>
+                            <span>Start Federated Training</span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- 5-Bank Silo Taxonomy -->
+                <div class="bg-cardBg border border-cardBorder rounded-2xl p-6 shadow-md">
+                    <div class="flex items-center justify-between pb-3 border-b border-cardBorder">
+                        <div class="flex items-center space-x-2">
+                            <i data-lucide="layers" class="w-5 h-5 text-blue-400"></i>
+                            <h3 class="font-bold text-slate-100 text-sm">Sovereign Silos</h3>
+                        </div>
+                        <span class="text-xs text-slate-400">5 Jurisdictions</span>
+                    </div>
+
+                    <div class="mt-4 space-y-3 text-xs" id="bank-taxonomy-container">
+                        <!-- Loaded dynamically -->
+                        <div class="text-slate-500 text-center py-4">Loading sovereign banking silos...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Active Simulation / Charts / Metrics (8 cols) -->
+            <div class="lg:col-span-8 space-y-6">
+                <!-- Convergence Charts Container -->
+                <div class="bg-cardBg border border-cardBorder rounded-2xl p-6 shadow-md">
+                    <div class="flex items-center justify-between pb-4 border-b border-cardBorder">
+                        <div class="flex items-center space-x-2">
+                            <i data-lucide="trending-up" class="w-5 h-5 text-cyan-400"></i>
+                            <h2 class="font-bold text-slate-100" id="current-sim-title">Detection Convergence & FNR Reduction</h2>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <span id="sim-status-indicator" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">Idle</span>
+                            <button id="btn-refresh" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+                                <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Charts Grid -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+                        <div>
+                            <h4 class="text-xs font-semibold text-slate-300 mb-2">Panel A: F1-Score & PR-AUC Trajectory</h4>
+                            <div class="h-64 relative">
+                                <canvas id="chart-f1-prauc"></canvas>
+                            </div>
+                        </div>
+                        <div>
+                            <h4 class="text-xs font-semibold text-slate-300 mb-2">Panel B: False Negative Rate (FNR / Miss Rate)</h4>
+                            <div class="h-64 relative">
+                                <canvas id="chart-fnr"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Publication 4-Panel Figure Link / Preview -->
+                    <div id="pub-fig-section" class="mt-6 pt-4 border-t border-cardBorder flex items-center justify-between text-xs">
+                        <span class="text-slate-400">Publication-Grade High-Res Output:</span>
+                        <div class="flex space-x-2">
+                            <a id="btn-view-plot" href="#" target="_blank" class="px-3 py-1.5 rounded bg-cyan-950 border border-cyan-800 text-cyan-400 hover:bg-cyan-900 transition flex items-center space-x-1">
+                                <i data-lucide="image" class="w-3.5 h-3.5"></i>
+                                <span>View 300 DPI Figure</span>
+                            </a>
+                            <a id="btn-view-json" href="#" target="_blank" class="px-3 py-1.5 rounded bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 transition flex items-center space-x-1">
+                                <i data-lucide="file-json" class="w-3.5 h-3.5"></i>
+                                <span>Export JSON</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live AML Transaction Risk Scorer Simulator -->
+                <div class="bg-cardBg border border-cardBorder rounded-2xl p-6 shadow-md">
+                    <div class="flex items-center justify-between pb-4 border-b border-cardBorder">
+                        <div class="flex items-center space-x-2">
+                            <i data-lucide="radar" class="w-5 h-5 text-amber-400"></i>
+                            <h2 class="font-bold text-slate-100">Live Cross-Border AML Risk Scorer</h2>
+                        </div>
+                        <span class="text-xs px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800">Inference Engine</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
+                        <!-- Left: Input Form -->
+                        <div class="space-y-3 text-xs">
+                            <div>
+                                <label class="block text-slate-400 font-medium mb-1">Preset Typology Test</label>
+                                <select id="inf-preset" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200">
+                                    <option value="layering">Illicit Layering & Structuring (High Structuring Channel)</option>
+                                    <option value="smurfing">Illicit Smurfing & Velocity Dispersion (High Velocity)</option>
+                                    <option value="crypto_velocity">Crypto Gateway High-Frequency Multi-Hop</option>
+                                    <option value="licit_retail">Licit Retail Consumer Transaction</option>
+                                    <option value="licit_wholesale">Licit Wholesale Commercial Wire</option>
+                                </select>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-slate-400 font-medium mb-1">Amount ($ USD)</label>
+                                    <input type="number" id="inf-amount" value="84000" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200">
+                                </div>
+                                <div>
+                                    <label class="block text-slate-400 font-medium mb-1">Payment Channel</label>
+                                    <input type="text" id="inf-channel" value="SWIFT/WIRE" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200">
+                                </div>
+                            </div>
+
+                            <button id="btn-score-tx" class="w-full py-2 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-semibold rounded-lg shadow transition flex items-center justify-center space-x-2">
+                                <i data-lucide="scan" class="w-4 h-4"></i>
+                                <span>Evaluate Transaction Risk</span>
+                            </button>
+                        </div>
+
+                        <!-- Right: Real-time Evaluation Card -->
+                        <div id="risk-score-display" class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+                            <div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-xs text-slate-400">Risk Probability:</span>
+                                    <span id="risk-badge" class="px-2.5 py-0.5 rounded text-xs font-bold bg-slate-800 text-slate-400">Awaiting Input</span>
+                                </div>
+                                <div class="mt-2 flex items-baseline space-x-2">
+                                    <span id="risk-prob-value" class="text-3xl font-black text-white">0.00%</span>
+                                    <span id="risk-confidence" class="text-xs text-slate-400">Confidence: --</span>
+                                </div>
+                            </div>
+
+                            <div class="mt-3 space-y-1 text-xs border-t border-slate-800 pt-2">
+                                <p class="text-slate-300 font-medium" id="alert-reason-text">Select a preset or click Evaluate to test the trained federated model.</p>
+                                <div class="text-[11px] text-slate-400" id="typology-indicators-text"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Historical Simulations & Audits Table -->
+                <div class="bg-cardBg border border-cardBorder rounded-2xl p-6 shadow-md">
+                    <div class="flex items-center justify-between pb-4 border-b border-cardBorder">
+                        <div class="flex items-center space-x-2">
+                            <i data-lucide="database" class="w-5 h-5 text-emerald-400"></i>
+                            <h2 class="font-bold text-slate-100">PostgreSQL Simulation Archive</h2>
+                        </div>
+                        <span class="text-xs text-slate-400">Persistent Storage</span>
+                    </div>
+
+                    <div class="mt-4 overflow-x-auto">
+                        <table class="w-full text-left text-xs text-slate-300">
+                            <thead class="text-[11px] uppercase bg-slate-900/60 text-slate-400 border-b border-slate-800">
+                                <tr>
+                                    <th class="py-2.5 px-3">Experiment</th>
+                                    <th class="py-2.5 px-3">DP Mode</th>
+                                    <th class="py-2.5 px-3">Rounds</th>
+                                    <th class="py-2.5 px-3">Status</th>
+                                    <th class="py-2.5 px-3">F1-Score</th>
+                                    <th class="py-2.5 px-3">FNR (Miss)</th>
+                                    <th class="py-2.5 px-3">Created</th>
+                                    <th class="py-2.5 px-3 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="simulations-table-body" class="divide-y divide-slate-800">
+                                <tr>
+                                    <td colspan="8" class="py-4 text-center text-slate-500">Loading simulations from PostgreSQL...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-cardBorder bg-cardBg/50 mt-12 py-6 text-center text-xs text-slate-500">
+        <p>SOV-FEDAML &copy; 2026 Sovereign Privacy-Preserving AML/CFT Framework | Docker & PostgreSQL Production Engine</p>
+    </footer>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        lucide.createIcons();
+    </script>
+</body>
+</html>
