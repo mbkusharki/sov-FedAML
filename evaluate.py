@@ -9,21 +9,49 @@ from sklearn.metrics import (
     confusion_matrix,
     roc_auc_score,
     average_precision_score,
+    brier_score_loss,
 )
 import torch
 
 
-def evaluate_model_performance(model, X_test, y_test, threshold="auto"):
+def calibrate_decision_threshold(model, X_val, y_val, num_candidates=50):
+    """
+    Calibrates the optimal operational AML decision threshold tau* on a dedicated validation set.
+    Prevents test-set snooping / leakage.
+    """
+    model.eval()
+    with torch.no_grad():
+        if hasattr(model, "_module"):
+            logits, _ = model._module(torch.tensor(X_val, dtype=torch.float32))
+        else:
+            logits, _ = model(torch.tensor(X_val, dtype=torch.float32))
+        probs = torch.softmax(logits, dim=1)[:, 1].cpu().numpy()
+
+    p_min, p_max = float(probs.min()), float(probs.max())
+    if p_max <= p_min:
+        return 0.5
+
+    candidate_thresholds = np.linspace(p_min, p_max, num_candidates)[1:-1]
+    best_f1, best_th = -1.0, 0.5
+    for th in candidate_thresholds:
+        preds = (probs >= th).astype(int)
+        f1 = f1_score(y_val, preds, zero_division=0)
+        if f1 > best_f1:
+            best_f1 = f1
+            best_th = float(th)
+
+    return best_th
+
+
+def evaluate_model_performance(model, X_test, y_test, threshold=None, X_val=None, y_val=None):
     """
     Evaluates AML classification performance on a held-out test dataset.
     
-    Computes imbalance-aware metrics critical for AML/CFT compliance:
-      - PR-AUC (Average Precision): Key metric for extreme class imbalance.
-      - ROC-AUC: Separability power.
-      - F1-Score: Harmonic balance between precision and recall.
-      - Precision: Positive Predictive Value (alert efficiency / reduced false alarms).
-      - Recall: Detection Rate / Sensitivity (capturing illicit transactions).
-      - FNR (False Negative Rate): Miss Rate = FN / (FN + TP) - critical regulatory risk metric.
+    If X_val and y_val are provided, threshold is calibrated strictly on validation data
+    before being applied out-of-sample to test data.
+    
+    Returns:
+        dict containing: pr_auc, roc_auc, f1, precision, recall, fnr, brier_score, threshold
     """
     model.eval()
     with torch.no_grad():
@@ -32,6 +60,22 @@ def evaluate_model_performance(model, X_test, y_test, threshold="auto"):
         else:
             logits, _ = model(torch.tensor(X_test, dtype=torch.float32))
         probs = torch.softmax(logits, dim=1)[:, 1].cpu().numpy()
+
+    # Threshold determination (validation calibration or explicit threshold)
+    if threshold is not None:
+        eval_threshold = float(threshold)
+    elif X_val is not None and y_val is not None:
+        eval_threshold = calibrate_decision_threshold(model, X_val, y_val)
+    else:
+        # Fallback: search on empirical range if no validation set is supplied
+        p_min, p_max = float(probs.min()), float(probs.max())
+        eval_threshold = (p_min + p_max) / 2.0 if p_max > p_min else 0.5
+
+    preds = (probs >= eval_threshold).astype(int)
+
+    f1 = f1_score(y_test, preds, zero_division=0)
+    precision = precision_score(y_test, preds, zero_division=0)
+    recall = recall_score(y_test, preds, zero_division=0)
 
     try:
         pr_auc = average_precision_score(y_test, probs)
@@ -43,30 +87,11 @@ def evaluate_model_performance(model, X_test, y_test, threshold="auto"):
     except Exception:
         roc_auc = 0.5
 
-    # Determine decision threshold
-    if threshold == "auto" or threshold is None:
-        # Search candidate thresholds over empirical probability range for optimal F1
-        p_min, p_max = float(probs.min()), float(probs.max())
-        if p_max > p_min:
-            candidate_thresholds = np.linspace(p_min, p_max, 50)[1:-1]
-            best_f1, best_th = -1.0, 0.5
-            for th in candidate_thresholds:
-                p_cand = (probs >= th).astype(int)
-                f1_cand = f1_score(y_test, p_cand, zero_division=0)
-                if f1_cand > best_f1:
-                    best_f1 = f1_cand
-                    best_th = th
-            eval_threshold = best_th
-        else:
-            eval_threshold = 0.5
-    else:
-        eval_threshold = float(threshold)
+    try:
+        brier = brier_score_loss(y_test, probs)
+    except Exception:
+        brier = 0.0
 
-    preds = (probs >= eval_threshold).astype(int)
-
-    f1 = f1_score(y_test, preds, zero_division=0)
-    precision = precision_score(y_test, preds, zero_division=0)
-    recall = recall_score(y_test, preds, zero_division=0)
     tn, fp, fn, tp = confusion_matrix(y_test, preds, labels=[0, 1]).ravel()
     fnr = fn / (fn + tp) if (fn + tp) > 0 else 0.0
 
@@ -77,6 +102,8 @@ def evaluate_model_performance(model, X_test, y_test, threshold="auto"):
         "fnr": float(fnr),
         "pr_auc": float(pr_auc),
         "roc_auc": float(roc_auc),
+        "brier_score": float(brier),
+        "threshold": float(eval_threshold),
     }
 
 

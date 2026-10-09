@@ -16,10 +16,11 @@ def run_single_seed(
     rounds=20,
     epochs=2,
     lr=0.005,
-    dp_mode="opacus",
-    noise_multiplier=0.5,
+    dp_mode="client_dp",
+    noise_multiplier=0.005,
     max_grad_norm=1.0,
     target_delta=1e-5,
+    aggregation="fedavg",
     verbose=True
 ):
     """
@@ -28,7 +29,7 @@ def run_single_seed(
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    silo_data, X_test, y_test = generate_5bank_dataset(
+    silo_data, X_val, y_val, X_test, y_test = generate_5bank_dataset(
         num_nodes=num_nodes,
         num_banks=num_banks,
         seed=seed,
@@ -45,21 +46,27 @@ def run_single_seed(
         )
         for i in range(num_banks)
     ]
-    orchestrator = FederatedOrchestrator(clients)
+    orchestrator = FederatedOrchestrator(clients, aggregation=aggregation)
 
-    # 1. Baseline: Isolated Sovereign Silos (no federation)
+    # 1. Baseline: Isolated Sovereign Silos (unconfounded: matching total local training steps)
     iso_results = []
     for c in clients:
         c.train_local(
             global_weights=None,
-            epochs=epochs * 3,
-            lr=lr * 1.5,
+            epochs=epochs * rounds,
+            lr=lr,
             dp_mode="none"
         )
-        res_iso = evaluate_model_performance(c.model, X_test, y_test)
+        res_iso = evaluate_model_performance(
+            c.model,
+            X_test=X_test,
+            y_test=y_test,
+            X_val=X_val,
+            y_val=y_val
+        )
         iso_results.append(res_iso)
 
-    metric_keys = ["f1", "precision", "recall", "fnr", "pr_auc", "roc_auc"]
+    metric_keys = ["f1", "precision", "recall", "fnr", "pr_auc", "roc_auc", "brier_score"]
     history = {k: [] for k in metric_keys}
     history["epsilons"] = []
     for k in metric_keys:
@@ -68,13 +75,17 @@ def run_single_seed(
     avg_iso_f1 = history["baseline_f1"]
     avg_iso_fnr = history["baseline_fnr"]
     avg_iso_pr_auc = history["baseline_pr_auc"]
+    avg_iso_roc_auc = history["baseline_roc_auc"]
 
-    # Reset client models to global initialisation
+    # 2. Reset client models to common global initialisation for fair comparison
     global_weights = orchestrator.global_model.state_dict()
 
     if verbose:
         print(f"\n--- Running Seed {seed} | DP Mode: {dp_mode} | Dirichlet alpha: {alpha} ---")
-        print(f"Isolated Baseline Avg: F1={avg_iso_f1:.4f} | PR-AUC={avg_iso_pr_auc:.4f} | FNR={avg_iso_fnr:.4f}")
+        print(
+            f"Isolated Baseline Avg: ROC-AUC={avg_iso_roc_auc:.4f} | PR-AUC={avg_iso_pr_auc:.4f} "
+            f"| F1={avg_iso_f1:.4f} | FNR={avg_iso_fnr:.4f}"
+        )
 
     for r in range(1, rounds + 1):
         updates = []
@@ -87,26 +98,33 @@ def run_single_seed(
                 dp_mode=dp_mode,
                 noise_multiplier=noise_multiplier,
                 max_grad_norm=max_grad_norm,
-                target_delta=target_delta
+                target_delta=target_delta,
+                current_round=r
             )
             updates.append((w_loc, n_loc, eps))
-            if eps > 0:
+            if eps < float("inf"):
                 round_eps_list.append(eps)
 
         global_weights = orchestrator.aggregate_weights(updates)
-        res = evaluate_model_performance(orchestrator.global_model, X_test, y_test)
+        res = evaluate_model_performance(
+            orchestrator.global_model,
+            X_test=X_test,
+            y_test=y_test,
+            X_val=X_val,
+            y_val=y_val
+        )
 
-        for k in ("f1", "precision", "recall", "fnr", "pr_auc", "roc_auc"):
+        for k in metric_keys:
             history[k].append(res[k])
 
-        max_eps = float(np.max(round_eps_list)) if round_eps_list else 0.0
+        max_eps = float(np.max(round_eps_list)) if round_eps_list else (float("inf") if dp_mode == "none" else 0.0)
         history["epsilons"].append(max_eps)
 
         if verbose:
-            eps_str = f" | eps={max_eps:.2f}" if max_eps > 0 else ""
+            eps_str = f" | eps={max_eps:.2f}" if max_eps < float("inf") else " | eps=inf"
             print(
-                f"Round {r:02d}/{rounds:02d} | F1: {res['f1']:.3f} | PR-AUC: {res['pr_auc']:.3f} "
-                f"| P: {res['precision']:.3f} | R: {res['recall']:.3f} | FNR: {res['fnr']:.3f}{eps_str}"
+                f"Round {r:02d}/{rounds:02d} | ROC-AUC: {res['roc_auc']:.3f} | PR-AUC: {res['pr_auc']:.3f} "
+                f"| F1: {res['f1']:.3f} | P: {res['precision']:.3f} | R: {res['recall']:.3f} | FNR: {res['fnr']:.3f}{eps_str}"
             )
 
     summaries = [
@@ -124,7 +142,7 @@ def run_single_seed(
         "history": history,
         "isolated": iso_results,
         "banks": summaries,
-        "final_metrics": {k: history[k][-1] for k in ("f1", "precision", "recall", "fnr", "pr_auc", "roc_auc")},
+        "final_metrics": {k: history[k][-1] for k in metric_keys},
     }
 
 
@@ -136,10 +154,11 @@ def run_multiseed_simulation(
     rounds=20,
     epochs=2,
     lr=0.005,
-    dp_mode="opacus",
-    noise_multiplier=0.5,
+    dp_mode="client_dp",
+    noise_multiplier=0.005,
     max_grad_norm=1.0,
     target_delta=1e-5,
+    aggregation="fedavg",
     output_fig="experiment_results.png",
     output_json="results.json"
 ):
@@ -166,12 +185,12 @@ def run_multiseed_simulation(
             noise_multiplier=noise_multiplier,
             max_grad_norm=max_grad_norm,
             target_delta=target_delta,
+            aggregation=aggregation,
             verbose=True
         )
         all_runs.append(run_res)
 
-    # Aggregate metric trajectories across seeds
-    metric_keys = ["f1", "precision", "recall", "fnr", "pr_auc", "roc_auc"]
+    metric_keys = ["f1", "precision", "recall", "fnr", "pr_auc", "roc_auc", "brier_score"]
     aggregated_history = {}
 
     for k in metric_keys:
@@ -179,19 +198,15 @@ def run_multiseed_simulation(
         aggregated_history[f"{k}_mean"] = matrix.mean(axis=0).tolist()
         aggregated_history[f"{k}_std"] = matrix.std(axis=0).tolist()
 
-    # Aggregate isolated baselines
     for k in metric_keys:
         base_vals = [run["history"][f"baseline_{k}"] for run in all_runs]
         aggregated_history[f"baseline_{k}_mean"] = float(np.mean(base_vals))
         aggregated_history[f"baseline_{k}_std"] = float(np.std(base_vals))
 
     aggregated_history["rounds"] = list(range(1, rounds + 1))
-    
-    # Representative bank summary (from first seed)
     representative_banks = all_runs[0]["banks"]
 
-    # Generate Publication Plot with shaded error bounds
-    title_suffix = f"Multi-Seed (N={len(seeds)}), Dir(α={alpha}), DP={dp_mode}"
+    title_suffix = f"Multi-Seed (N={len(seeds)}), Dir(alpha={alpha}), DP={dp_mode}"
     plot_publication_results(
         aggregated_history,
         representative_banks,
@@ -199,7 +214,6 @@ def run_multiseed_simulation(
         title_suffix=title_suffix
     )
 
-    # Display final aggregated statistical summary
     print(f"\n================================================================================")
     print(f" FINAL CONVERGENCE SUMMARY (Mean +/- Std over {len(seeds)} Seeds):")
     print(f"================================================================================")
@@ -208,10 +222,9 @@ def run_multiseed_simulation(
         s = aggregated_history[f"{k}_std"][-1]
         bm = aggregated_history[f"baseline_{k}_mean"]
         bs = aggregated_history[f"baseline_{k}_std"]
-        print(f"  {k.upper():<10}: SOV-FEDAML = {m:.4f} +/- {s:.4f} | Isolated Baseline = {bm:.4f} +/- {bs:.4f}")
+        print(f"  {k.upper():<12}: SOV-FEDAML = {m:.4f} +/- {s:.4f} | Isolated Baseline = {bm:.4f} +/- {bs:.4f}")
     print(f"================================================================================")
 
-    # Save structured results to JSON
     output_payload = {
         "benchmark_config": {
             "seeds": list(seeds),
@@ -224,6 +237,7 @@ def run_multiseed_simulation(
             "dp_mode": dp_mode,
             "noise_multiplier": noise_multiplier,
             "max_grad_norm": max_grad_norm,
+            "aggregation": aggregation,
         },
         "aggregated_history": aggregated_history,
         "runs": all_runs,
@@ -246,18 +260,19 @@ def main():
     parser.add_argument("--rounds", type=int, default=20, help="Number of federated rounds")
     parser.add_argument("--epochs", type=int, default=2, help="Local epochs per round")
     parser.add_argument("--lr", type=float, default=0.005, help="Local learning rate")
-    parser.add_argument("--dp_mode", type=str, default="opacus", choices=["opacus", "client_dp", "none"],
-                        help="Differential privacy mode: 'opacus', 'client_dp', or 'none'")
-    parser.add_argument("--noise_multiplier", type=float, default=0.5, help="DP noise multiplier sigma")
+    parser.add_argument("--dp_mode", type=str, default="client_dp", choices=["opacus", "client_dp", "none"],
+                        help="Differential privacy mode: 'client_dp', 'opacus', or 'none'")
+    parser.add_argument("--noise_multiplier", type=float, default=0.005, help="DP noise multiplier sigma")
     parser.add_argument("--max_grad_norm", type=float, default=1.0, help="DP clipping norm C")
     parser.add_argument("--target_delta", type=float, default=1e-5, help="DP target delta")
+    parser.add_argument("--aggregation", type=str, default="fedavg", choices=["fedavg", "trimmed_mean", "median"],
+                        help="Federated aggregation rule")
     parser.add_argument("--output_fig", type=str, default="experiment_results.png", help="Output figure path")
     parser.add_argument("--output_json", type=str, default="results.json", help="Output JSON path")
     
     args = parser.parse_args()
 
     if len(args.seeds) == 1:
-        # Single seed run
         res = run_single_seed(
             seed=args.seeds[0],
             num_nodes=args.num_nodes,
@@ -270,6 +285,7 @@ def main():
             noise_multiplier=args.noise_multiplier,
             max_grad_norm=args.max_grad_norm,
             target_delta=args.target_delta,
+            aggregation=args.aggregation,
             verbose=True
         )
         plot_publication_results(res["history"], res["banks"], save_path=args.output_fig)
@@ -277,7 +293,6 @@ def main():
             json.dump(res, f, indent=2)
         print(f"Results saved to {args.output_json} and figure saved to {args.output_fig}")
     else:
-        # Multi-seed run
         run_multiseed_simulation(
             seeds=args.seeds,
             num_nodes=args.num_nodes,
@@ -290,6 +305,7 @@ def main():
             noise_multiplier=args.noise_multiplier,
             max_grad_norm=args.max_grad_norm,
             target_delta=args.target_delta,
+            aggregation=args.aggregation,
             output_fig=args.output_fig,
             output_json=args.output_json
         )
