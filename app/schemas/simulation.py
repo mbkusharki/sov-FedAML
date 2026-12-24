@@ -1,20 +1,20 @@
 from datetime import datetime
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
 from pydantic import BaseModel, Field, ConfigDict
 
 
 class SimulationCreateRequest(BaseModel):
-    name: str = Field(default="SOV-FEDAML Experiment", description="Experiment Name")
-    seeds: List[int] = Field(default=[42], description="List of random seeds for simulation")
+    name: str = Field(default="SOV-FEDAML Experiment", max_length=255, description="Experiment Name")
+    seeds: List[int] = Field(default=[42], max_length=3, description="Up to 3 random seeds per simulation")
     alpha: float = Field(default=0.5, ge=0.01, le=100.0, description="Dirichlet non-IID concentration parameter")
-    rounds: int = Field(default=20, ge=1, le=200, description="Number of federated communication rounds")
-    epochs: int = Field(default=2, ge=1, le=20, description="Local training epochs per client per round")
+    rounds: int = Field(default=20, ge=1, le=50, description="Number of federated communication rounds")
+    epochs: int = Field(default=2, ge=1, le=5, description="Local training epochs per client per round")
     lr: float = Field(default=0.005, gt=0.0, le=1.0, description="Local learning rate")
-    dp_mode: str = Field(default="opacus", description="DP mechanism: 'opacus', 'client_dp', or 'none'")
+    dp_mode: Literal["opacus", "client_dp", "none"] = Field(default="opacus", description="DP mechanism")
     noise_multiplier: float = Field(default=0.5, ge=0.0, le=10.0, description="Gaussian noise scale sigma")
     max_grad_norm: float = Field(default=1.0, gt=0.0, le=50.0, description="Gradient L2 clipping norm C")
     target_delta: float = Field(default=1e-5, gt=0.0, le=0.1, description="DP target delta")
-    num_nodes: int = Field(default=5000, ge=100, le=100000, description="Total synthetic transaction nodes")
+    num_nodes: int = Field(default=5000, ge=100, le=20000, description="Total synthetic transaction nodes")
     num_banks: int = Field(default=5, ge=2, le=20, description="Number of sovereign bank silos")
 
 

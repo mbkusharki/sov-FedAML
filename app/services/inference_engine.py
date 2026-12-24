@@ -2,6 +2,7 @@ import os
 import glob
 import logging
 import uuid
+from pathlib import Path
 from typing import Optional, List, Dict, Any
 import numpy as np
 import torch
@@ -18,39 +19,46 @@ _MODEL_CACHE: Dict[str, SovereignAMLClassifier] = {}
 def get_or_load_classifier(model_id: Optional[str] = None) -> SovereignAMLClassifier:
     """
     Retrieves a cached model or loads saved weights from the artifacts directory.
-    If no trained model exists yet, returns a freshly initialized default SovereignAMLClassifier.
+    Raises FileNotFoundError if no trained model artifact is available.
     """
     global _MODEL_CACHE
-    cache_key = model_id or "latest"
-
-    if cache_key in _MODEL_CACHE:
-        return _MODEL_CACHE[cache_key]
-
-    model = SovereignAMLClassifier(input_dim=50)
-
-    # Attempt to load model weights
     model_path = None
     if model_id:
-        target_path = os.path.join(settings.ARTIFACTS_DIR, f"{model_id}_model.pt")
-        if os.path.exists(target_path):
+        try:
+            canonical_id = str(uuid.UUID(model_id))
+        except (ValueError, AttributeError) as exc:
+            raise FileNotFoundError(f"No trained model found for simulation '{model_id}'.") from exc
+        target_path = Path(settings.ARTIFACTS_DIR) / f"{canonical_id}_model.pt"
+        if target_path.is_file():
             model_path = target_path
+        else:
+            raise FileNotFoundError(f"No trained model found for simulation '{model_id}'.")
     else:
         # Find latest model in artifacts dir
         pt_files = glob.glob(os.path.join(settings.ARTIFACTS_DIR, "*_model.pt"))
         if pt_files:
             pt_files.sort(key=os.path.getmtime, reverse=True)
             model_path = pt_files[0]
+    if model_path is None:
+        raise FileNotFoundError("No trained model is available yet.")
 
-    if model_path and os.path.exists(model_path):
-        try:
-            logger.info(f"Loading Sovereign AML model weights from {model_path}...")
-            state_dict = torch.load(model_path, map_location=torch.device("cpu"))
-            model.load_state_dict(state_dict)
-            logger.info("Model weights loaded successfully.")
-        except Exception as e:
-            logger.warning(f"Could not load weights from {model_path}: {e}. Using initialized model.")
+    cache_key = str(Path(model_path).resolve())
+    cached_model = _MODEL_CACHE.get(cache_key)
+    if cached_model is not None and cached_model._artifact_mtime == os.path.getmtime(model_path):
+        return cached_model
+
+    model = SovereignAMLClassifier(input_dim=50)
+    try:
+        logger.info("Loading Sovereign AML model weights from %s...", model_path)
+        state_dict = torch.load(model_path, map_location=torch.device("cpu"), weights_only=True)
+        model.load_state_dict(state_dict)
+        logger.info("Model weights loaded successfully.")
+    except Exception as e:
+        logger.exception("Could not load model weights from %s", model_path)
+        raise RuntimeError("Could not load the trained model.") from e
 
     model.eval()
+    model._artifact_mtime = os.path.getmtime(model_path)
     _MODEL_CACHE[cache_key] = model
     return model
 

@@ -18,6 +18,7 @@ coverage.xml
 *.log
 .pytest_cache/
 .git
+artifacts/
 .gitignore
 .dockerignore
 .idea

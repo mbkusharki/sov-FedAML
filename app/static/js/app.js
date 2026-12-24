@@ -7,7 +7,8 @@ let chartFnr = null;
 let activeSimulationId = null;
 let pollInterval = null;
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
+    await window.clerkReady;
     initCharts();
     fetchStats();
     fetchBankTaxonomy();
@@ -185,6 +186,25 @@ function setupEventListeners() {
     document.getElementById("btn-score-tx").addEventListener("click", async () => {
         await evaluateTransactionRisk();
     });
+
+    document.getElementById("btn-view-plot").addEventListener("click", downloadPrivateArtifact);
+    document.getElementById("btn-view-json").addEventListener("click", downloadPrivateArtifact);
+}
+
+async function downloadPrivateArtifact(event) {
+    event.preventDefault();
+    const url = event.currentTarget.href;
+    if (!url || url.endsWith("#")) return;
+    try {
+        const response = await window.apiFetch(url);
+        if (!response.ok) throw new Error("Artifact download failed");
+        const objectUrl = URL.createObjectURL(await response.blob());
+        window.open(objectUrl, "_blank", "noopener");
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+    } catch (error) {
+        console.error(error);
+        alert("Could not load this simulation artifact.");
+    }
 }
 
 // Start simulation run
@@ -223,7 +243,7 @@ async function startSimulation() {
     `;
 
     try {
-        const res = await fetch("/api/v1/simulations", {
+        const res = await window.apiFetch("/api/v1/simulations", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
@@ -264,7 +284,7 @@ function startPolling(simId) {
 // Load and plot simulation details
 async function loadSimulationDetails(simId) {
     try {
-        const res = await fetch(`/api/v1/simulations/${simId}`);
+        const res = await window.apiFetch(`/api/v1/simulations/${simId}`);
         if (!res.ok) return null;
 
         const sim = await res.json();
@@ -334,7 +354,7 @@ function updateStatusIndicator(status) {
 // Fetch historical simulations from PostgreSQL table
 async function fetchSimulations() {
     try {
-        const res = await fetch("/api/v1/simulations");
+        const res = await window.apiFetch("/api/v1/simulations");
         if (res.ok) {
             const sims = await res.json();
             const tbody = document.getElementById("simulations-table-body");
@@ -390,7 +410,7 @@ async function evaluateTransactionRisk() {
     };
 
     try {
-        const res = await fetch("/api/v1/inference/score", {
+        const res = await window.apiFetch("/api/v1/inference/score", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
