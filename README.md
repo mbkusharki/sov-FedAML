@@ -114,4 +114,6 @@ Render supplies the public service port through `PORT`; the container entrypoint
 
 The free demo has no persistent disk: model and result files can disappear on restarts or redeploys. Render's free web service sleeps after 15 minutes without traffic, and free PostgreSQL databases expire after 30 days. Use paid compute, a paid database, and persistent storage for a reliable public research service. [Render Free service limits](https://render.com/docs/free).
 
+The free demo uses the Clerk Development instance. Clerk marks Development instances as unsuitable for production and sets a default limit of 100 users. Clerk Production requires a domain you own and can configure in DNS, which is not provided by a Render subdomain alone. [Clerk environments](https://clerk.com/docs/guides/development/managing-environments), [Clerk production setup](https://clerk.com/docs/guides/development/deployment/production).
+
 Public accounts are limited to one active simulation and three simulation submissions per hour, with bounds on run size. The app is a synthetic research demo; it must not be used to make real AML/CFT decisions.

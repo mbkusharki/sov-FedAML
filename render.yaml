@@ -27,9 +27,3 @@ services:
         value: /app/artifacts
       - key: CLERK_PUBLISHABLE_KEY
         sync: false
-      - key: CLERK_FRONTEND_API_URL
-        sync: false
-      - key: CLERK_ISSUER
-        sync: false
-      - key: CLERK_JWKS_URL
-        sync: false

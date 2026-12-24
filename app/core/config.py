@@ -1,4 +1,6 @@
+import base64
 from typing import List, Union
+from urllib.parse import urlparse
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -38,6 +40,25 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore"
     )
+
+    @model_validator(mode="after")
+    def derive_clerk_endpoints(self):
+        """Derive public Clerk endpoints from its publishable key when omitted."""
+        key = self.CLERK_PUBLISHABLE_KEY
+        if key.startswith(("pk_test_", "pk_live_")):
+            encoded_domain = key.split("_", 2)[2].rstrip("$")
+            try:
+                padded = encoded_domain + "=" * (-len(encoded_domain) % 4)
+                domain = base64.b64decode(padded, validate=True).decode("utf-8").rstrip("$")
+                frontend_url = domain if domain.startswith(("https://", "http://")) else f"https://{domain}"
+                parsed = urlparse(frontend_url)
+                if parsed.scheme == "https" and parsed.netloc and not parsed.path:
+                    self.CLERK_FRONTEND_API_URL = self.CLERK_FRONTEND_API_URL or frontend_url
+                    self.CLERK_ISSUER = self.CLERK_ISSUER or frontend_url
+                    self.CLERK_JWKS_URL = self.CLERK_JWKS_URL or f"{frontend_url}/.well-known/jwks.json"
+            except (ValueError, UnicodeDecodeError):
+                pass
+        return self
 
     @model_validator(mode="after")
     def validate_production_security(self):
