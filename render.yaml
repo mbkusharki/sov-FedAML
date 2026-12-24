@@ -2,19 +2,14 @@ databases:
   - name: sov-fedaml-db
     databaseName: sov_fedaml_db
     user: sov_user
-    plan: 0.1c-256mb
-    diskSizeGB: 1
+    plan: free
 
 services:
   - type: web
     name: sov-fedaml
     runtime: docker
-    plan: 1c-2g
+    plan: free
     healthCheckPath: /api/v1/health
-    disk:
-      name: sov-fedaml-artifacts
-      mountPath: /var/data
-      sizeGB: 5
     envVars:
       - key: APP_ENV
         value: production
@@ -29,7 +24,7 @@ services:
       - key: CORS_ORIGINS
         value: '["https://sov-fedaml.onrender.com"]'
       - key: ARTIFACTS_DIR
-        value: /var/data/artifacts
+        value: /app/artifacts
       - key: CLERK_PUBLISHABLE_KEY
         sync: false
       - key: CLERK_FRONTEND_API_URL

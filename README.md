@@ -93,7 +93,7 @@ The benchmark automatically generates:
 
 The dashboard supports Clerk sign-in and scopes simulations, model artifacts, statistics, and transaction history to the signed-in Clerk user. Configure email/password sign-up and require email verification in the Clerk Dashboard. The app verifies Clerk session JWTs against the instance JWKS and checks the token issuer and authorized origin.
 
-For a low-operations deployment, use a Render Docker web service with a Render PostgreSQL database in the same region. Render provides a public service URL and managed TLS; its private network keeps service-to-database traffic off the public internet. [Render web services](https://render.com/docs/web-services), [TLS](https://render.com/docs/tls), [private networking](https://render.com/docs/private-network).
+The repository's `render.yaml` defines a free demo using Render's Docker web service and managed PostgreSQL. Render provides a public service URL and managed TLS; its private network keeps service-to-database traffic off the public internet. [Render web services](https://render.com/docs/web-services), [TLS](https://render.com/docs/tls), [private networking](https://render.com/docs/private-network).
 
 Set these environment variables on the web service:
 
@@ -112,6 +112,6 @@ ARTIFACTS_DIR=<persistent disk mount>/artifacts
 
 Render supplies the public service port through `PORT`; the container entrypoint uses it automatically. In Clerk, use a production instance, enable email and password sign-up, require email verification, and add the Render URL as an allowed origin. The frontend API URL is available in the Clerk instance's API keys settings; the JWKS URL is that URL plus `/.well-known/jwks.json`.
 
-Attach persistent storage for model and result files. Render Free web services sleep after 15 minutes without traffic and lose local filesystem changes, so use persistent storage and a paid web instance for a reliable public research service. [Render Free service limits](https://render.com/docs/free).
+The free demo has no persistent disk: model and result files can disappear on restarts or redeploys. Render's free web service sleeps after 15 minutes without traffic, and free PostgreSQL databases expire after 30 days. Use paid compute, a paid database, and persistent storage for a reliable public research service. [Render Free service limits](https://render.com/docs/free).
 
 Public accounts are limited to one active simulation and three simulation submissions per hour, with bounds on run size. The app is a synthetic research demo; it must not be used to make real AML/CFT decisions.
