@@ -53,3 +53,27 @@ def get_current_user(
             detail="Invalid or expired sign-in token",
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
+
+
+def get_current_bank_id(user: Dict[str, Any]) -> str:
+    """Resolve the bank tenant from Clerk organization/metadata claims.
+
+    Local development falls back to a stable local tenant. Production requires
+    the Clerk organization claim or a bank_id public metadata claim so records
+    cannot silently cross bank boundaries.
+    """
+    claims = user.get("claims") or {}
+    public_metadata = claims.get("public_metadata") or claims.get("metadata") or {}
+    bank_id = (
+        claims.get("org_id")
+        or claims.get("organization_id")
+        or public_metadata.get("bank_id")
+    )
+    if isinstance(bank_id, str) and bank_id.strip():
+        return bank_id.strip()
+    if settings.APP_ENV.lower() != "production":
+        return "local-bank"
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Your Clerk account is not assigned to a bank organization",
+    )

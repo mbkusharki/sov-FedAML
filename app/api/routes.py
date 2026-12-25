@@ -27,7 +27,7 @@ from app.schemas.transaction import (
 )
 from app.services.federated_runner import run_simulation_task_threaded
 from app.services.inference_engine import score_transaction
-from app.services.auth import get_current_user
+from app.services.auth import get_current_user, get_current_bank_id
 
 try:
     import opacus
@@ -79,16 +79,17 @@ async def get_system_stats(
     Returns aggregated system benchmark statistics stored across PostgreSQL.
     """
     owner_id = current_user["id"]
-    total_simulations = (await db.execute(select(func.count(Simulation.id)).where(Simulation.owner_id == owner_id))).scalar() or 0
+    bank_id = get_current_bank_id(current_user)
+    total_simulations = (await db.execute(select(func.count(Simulation.id)).where(Simulation.owner_id == owner_id, Simulation.bank_id == bank_id))).scalar() or 0
     completed_simulations = (
         await db.execute(select(func.count(Simulation.id)).where(
-            Simulation.status == SimulationStatus.COMPLETED, Simulation.owner_id == owner_id
+            Simulation.status == SimulationStatus.COMPLETED, Simulation.owner_id == owner_id, Simulation.bank_id == bank_id
         ))
     ).scalar() or 0
-    total_audits = (await db.execute(select(func.count(TransactionAudit.id)).where(TransactionAudit.owner_id == owner_id))).scalar() or 0
+    total_audits = (await db.execute(select(func.count(TransactionAudit.id)).where(TransactionAudit.owner_id == owner_id, TransactionAudit.bank_id == bank_id))).scalar() or 0
     flagged_audits = (
         await db.execute(select(func.count(TransactionAudit.id)).where(
-            TransactionAudit.is_flagged == True, TransactionAudit.owner_id == owner_id
+            TransactionAudit.is_flagged == True, TransactionAudit.owner_id == owner_id, TransactionAudit.bank_id == bank_id
         ))
     ).scalar() or 0
 
@@ -172,8 +173,9 @@ async def create_simulation(
     Initiates a new SOV-FEDAML federated training simulation run or multi-seed benchmark.
     """
     owner_id = current_user["id"]
+    bank_id = get_current_bank_id(current_user)
     active_count = (await db.execute(select(func.count(Simulation.id)).where(
-        Simulation.owner_id == owner_id,
+        Simulation.owner_id == owner_id, Simulation.bank_id == bank_id,
         Simulation.status.in_([SimulationStatus.PENDING, SimulationStatus.RUNNING]),
     ))).scalar() or 0
     if active_count:
@@ -184,7 +186,7 @@ async def create_simulation(
     if global_active >= 2:
         raise HTTPException(status_code=429, detail="The public demo is at capacity; try again later")
     recent_count = (await db.execute(select(func.count(Simulation.id)).where(
-        Simulation.owner_id == owner_id,
+        Simulation.owner_id == owner_id, Simulation.bank_id == bank_id,
         Simulation.created_at >= datetime.now(timezone.utc) - timedelta(hours=1),
     ))).scalar() or 0
     if recent_count >= 3:
@@ -193,6 +195,7 @@ async def create_simulation(
     sim = Simulation(
         id=str(uuid.uuid4()),
         owner_id=owner_id,
+        bank_id=bank_id,
         name=request.name,
         status=SimulationStatus.PENDING,
         seeds=request.seeds,
@@ -228,7 +231,8 @@ async def list_simulations(
     """
     Lists historical federated AML simulations.
     """
-    stmt = select(Simulation).where(Simulation.owner_id == current_user["id"]).order_by(desc(Simulation.created_at)).offset(skip).limit(limit)
+    bank_id = get_current_bank_id(current_user)
+    stmt = select(Simulation).where(Simulation.owner_id == current_user["id"], Simulation.bank_id == bank_id).order_by(desc(Simulation.created_at)).offset(skip).limit(limit)
     result = await db.execute(stmt)
     simulations = result.scalars().all()
     return simulations
@@ -245,7 +249,7 @@ async def get_simulation(
     """
     stmt = (
         select(Simulation)
-        .where(Simulation.id == simulation_id, Simulation.owner_id == current_user["id"])
+        .where(Simulation.id == simulation_id, Simulation.owner_id == current_user["id"], Simulation.bank_id == get_current_bank_id(current_user))
         .options(
             selectinload(Simulation.rounds_data),
             selectinload(Simulation.bank_silos),
@@ -268,7 +272,7 @@ async def delete_simulation(
     Deletes a simulation record and its related database entries.
     """
     result = await db.execute(select(Simulation).where(
-        Simulation.id == simulation_id, Simulation.owner_id == current_user["id"]
+        Simulation.id == simulation_id, Simulation.owner_id == current_user["id"], Simulation.bank_id == get_current_bank_id(current_user)
     ))
     sim = result.scalar_one_or_none()
     if not sim:
@@ -298,7 +302,7 @@ async def get_simulation_plot(
     Returns the generated 4-panel 300 DPI publication figure.
     """
     sim = await db.scalar(select(Simulation).where(
-        Simulation.id == simulation_id, Simulation.owner_id == current_user["id"]
+        Simulation.id == simulation_id, Simulation.owner_id == current_user["id"], Simulation.bank_id == get_current_bank_id(current_user)
     ))
     if not sim:
         raise HTTPException(status_code=404, detail="Simulation not found")
@@ -319,7 +323,7 @@ async def get_simulation_json(
     Returns the structured evaluation JSON containing round histories and statistical bands.
     """
     sim = await db.scalar(select(Simulation).where(
-        Simulation.id == simulation_id, Simulation.owner_id == current_user["id"]
+        Simulation.id == simulation_id, Simulation.owner_id == current_user["id"], Simulation.bank_id == get_current_bank_id(current_user)
     ))
     if not sim:
         raise HTTPException(status_code=404, detail="Simulation not found")
@@ -345,11 +349,13 @@ async def evaluate_transaction(
     """
     tx_ref = request.transaction_ref or f"TX-{uuid.uuid4().hex[:8].upper()}"
     model_simulation_id = request.simulation_id
+    bank_id = get_current_bank_id(current_user)
 
     if model_simulation_id:
         owned_sim = await db.scalar(select(Simulation.id).where(
             Simulation.id == model_simulation_id,
             Simulation.owner_id == current_user["id"],
+            Simulation.bank_id == bank_id,
             Simulation.status == SimulationStatus.COMPLETED,
         ))
         if not owned_sim:
@@ -359,6 +365,7 @@ async def evaluate_transaction(
             select(Simulation.id)
             .where(
                 Simulation.owner_id == current_user["id"],
+                Simulation.bank_id == bank_id,
                 Simulation.status == SimulationStatus.COMPLETED,
             )
             .order_by(desc(Simulation.completed_at))
@@ -386,6 +393,7 @@ async def evaluate_transaction(
     audit_record = TransactionAudit(
         id=str(uuid.uuid4()),
         owner_id=current_user["id"],
+        bank_id=bank_id,
         simulation_id=model_simulation_id,
         transaction_ref=tx_ref,
         amount=request.amount,
@@ -428,7 +436,7 @@ async def list_transaction_history(
     """
     Returns recent AML risk evaluation audit logs from PostgreSQL.
     """
-    stmt = select(TransactionAudit).where(TransactionAudit.owner_id == current_user["id"]).order_by(desc(TransactionAudit.timestamp)).limit(limit)
+    stmt = select(TransactionAudit).where(TransactionAudit.owner_id == current_user["id"], TransactionAudit.bank_id == get_current_bank_id(current_user)).order_by(desc(TransactionAudit.timestamp)).limit(limit)
     result = await db.execute(stmt)
     audits = result.scalars().all()
 

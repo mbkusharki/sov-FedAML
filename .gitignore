@@ -18,9 +18,13 @@ coverage.xml
 .env
 .env.local
 
+# Public Elliptic research dataset (downloaded locally; do not commit)
+data/elliptic/
+
 # Virtual environments
 venv/
 .venv/
+.venv-secagg/
 env/
 ENV/
 

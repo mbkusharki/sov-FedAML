@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sov-fedaml-fegan-secagg"
+version = "0.1.0"
+description = "FeGAN Elliptic experiment with Flower SecAgg+"
+requires-python = ">=3.12,<3.13"
+license = {file = "LICENSE"}
+dependencies = ["flwr[simulation]>=1.47.0", "ray>=2.56.0", "torch>=2.0.0", "numpy>=1.20.0", "scikit-learn>=1.0.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["secure_flower"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"LICENSE" = "LICENSE"
+
+[tool.flwr.app]
+publisher = "local"
+fab-format-version = 1
+flwr-version-target = "1.47.0"
+
+[tool.flwr.app.components]
+serverapp = "secure_flower.server_app:app"
+clientapp = "secure_flower.client_app:app"
+
+[tool.flwr.app.config]
+num-server-rounds = 2
+num-clients = 3
+data-dir = "data/elliptic/elliptic_bitcoin_dataset"
+local-epochs = 1
+learning-rate = 0.001
+class-weight-power = 0.5
+clip-norm = 1.0
+noise-multiplier = 1.0
+dp-delta = 0.00001
+num-shares = 3
+reconstruction-threshold = 2
+secagg-timeout = 120.0

@@ -1,0 +1,2 @@
+# Optional dependencies for the separate Flower/FeGAN Elliptic experiment.
+flwr==1.47.0
