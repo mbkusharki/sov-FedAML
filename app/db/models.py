@@ -33,6 +33,7 @@ class Simulation(Base):
     __tablename__ = "simulations"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    owner_id = Column(String(255), nullable=True, index=True)
     name = Column(String(255), nullable=False)
     status = Column(SQLEnum(SimulationStatus), default=SimulationStatus.PENDING, index=True)
     
@@ -115,6 +116,7 @@ class TransactionAudit(Base):
     __tablename__ = "transaction_audits"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    owner_id = Column(String(255), nullable=True, index=True)
     simulation_id = Column(String(36), ForeignKey("simulations.id", ondelete="SET NULL"), nullable=True, index=True)
     transaction_ref = Column(String(100), nullable=False, index=True)
     amount = Column(Float, nullable=False)

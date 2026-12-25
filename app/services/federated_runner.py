@@ -1,10 +1,13 @@
 import os
 import copy
+import asyncio
 import json
 import logging
 from datetime import datetime
 import numpy as np
 import torch
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
@@ -17,15 +20,29 @@ from models import SovereignAMLClassifier
 logger = logging.getLogger(__name__)
 
 
-async def run_simulation_task(simulation_id: str):
+def run_simulation_task_threaded(simulation_id: str):
+    """Run CPU-heavy simulation work off the web server's event loop."""
+    async def run_in_worker_loop():
+        worker_engine = create_async_engine(settings.get_database_url(), poolclass=NullPool)
+        worker_sessions = async_sessionmaker(worker_engine, expire_on_commit=False, autoflush=False)
+        try:
+            await run_simulation_task(simulation_id, session_factory=worker_sessions)
+        finally:
+            await worker_engine.dispose()
+
+    asyncio.run(run_in_worker_loop())
+
+
+async def run_simulation_task(simulation_id: str, session_factory=None):
     """
     Background worker that runs the federated simulation and stores round-by-round
     progress and final artifacts directly in PostgreSQL and the filesystem.
     """
+    session_factory = session_factory or AsyncSessionLocal
     logger.info(f"Starting simulation task {simulation_id}...")
     
     # 1. Fetch simulation configuration from DB
-    async with AsyncSessionLocal() as session:
+    async with session_factory() as session:
         sim = await session.get(Simulation, simulation_id)
         if not sim:
             logger.error(f"Simulation {simulation_id} not found in database.")
@@ -57,7 +74,7 @@ async def run_simulation_task(simulation_id: str):
             np.random.seed(seed)
 
             # Generate partitioned dataset
-            silo_data, X_test, y_test = generate_5bank_dataset(
+            silo_data, X_val, y_val, X_test, y_test = generate_5bank_dataset(
                 num_nodes=num_nodes,
                 num_banks=num_banks,
                 seed=seed,
@@ -66,7 +83,7 @@ async def run_simulation_task(simulation_id: str):
 
             # Save bank silos to DB (from first seed)
             if seed_idx == 0:
-                async with AsyncSessionLocal() as session:
+                async with session_factory() as session:
                     for i in range(num_banks):
                         b_silo = BankSilo(
                             simulation_id=simulation_id,
@@ -99,11 +116,13 @@ async def run_simulation_task(simulation_id: str):
             for c in clients:
                 c.train_local(
                     global_weights=None,
-                    epochs=epochs * 3,
-                    lr=lr * 1.5,
+                    epochs=epochs * rounds,
+                    lr=lr,
                     dp_mode="none"
                 )
-                res_iso = evaluate_model_performance(c.model, X_test, y_test)
+                res_iso = evaluate_model_performance(
+                    c.model, X_test, y_test, X_val=X_val, y_val=y_val
+                )
                 iso_results.append(res_iso)
 
             metric_keys = ["f1", "precision", "recall", "fnr", "pr_auc", "roc_auc"]
@@ -126,14 +145,21 @@ async def run_simulation_task(simulation_id: str):
                         dp_mode=dp_mode,
                         noise_multiplier=noise_multiplier,
                         max_grad_norm=max_grad_norm,
-                        target_delta=target_delta
+                        target_delta=target_delta,
+                        current_round=r
                     )
                     updates.append((w_loc, n_loc, eps))
                     if eps > 0:
                         round_eps_list.append(eps)
 
                 global_weights = orchestrator.aggregate_weights(updates)
-                res = evaluate_model_performance(orchestrator.global_model, X_test, y_test)
+                res = evaluate_model_performance(
+                    orchestrator.global_model,
+                    X_test,
+                    y_test,
+                    X_val=X_val,
+                    y_val=y_val,
+                )
 
                 for k in ("f1", "precision", "recall", "fnr", "pr_auc", "roc_auc"):
                     history[k].append(res[k])
@@ -142,7 +168,7 @@ async def run_simulation_task(simulation_id: str):
                 history["epsilons"].append(max_eps)
 
                 # Persist round metric to DB
-                async with AsyncSessionLocal() as session:
+                async with session_factory() as session:
                     round_entry = SimulationRound(
                         simulation_id=simulation_id,
                         round_number=r,
@@ -234,7 +260,7 @@ async def run_simulation_task(simulation_id: str):
         }
 
         # Update DB status to COMPLETED
-        async with AsyncSessionLocal() as session:
+        async with session_factory() as session:
             sim = await session.get(Simulation, simulation_id)
             if sim:
                 sim.status = SimulationStatus.COMPLETED
@@ -250,7 +276,7 @@ async def run_simulation_task(simulation_id: str):
 
     except Exception as e:
         logger.exception(f"Error during simulation execution {simulation_id}: {e}")
-        async with AsyncSessionLocal() as session:
+        async with session_factory() as session:
             sim = await session.get(Simulation, simulation_id)
             if sim:
                 sim.status = SimulationStatus.FAILED

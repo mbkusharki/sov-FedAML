@@ -90,10 +90,11 @@ def clip_and_add_dp_noise(state_dict, reference_state_dict=None, max_clip_norm=1
 
 def compute_composed_rdp_epsilon(q, noise_multiplier, steps, target_delta=1e-5):
     """
-    Computes formal (epsilon, delta)-Differential Privacy via Subsampled Gaussian RDP Accounting.
+    Computes a conservative (epsilon, delta)-DP bound by composing the full
+    Gaussian mechanism at every step, without subsampling amplification.
     
     Args:
-        q: Subsampling ratio (batch_size / dataset_size). For client-level DP, q = 1.0 (or num_clients_sampled / K).
+        q: Sampling ratio, retained for API compatibility. No amplification is applied.
         noise_multiplier: Noise scale sigma = noise_std / C.
         steps: Total composition steps (e.g., rounds * local_steps).
         target_delta: Target failure probability delta (default: 1e-5).
@@ -106,18 +107,15 @@ def compute_composed_rdp_epsilon(q, noise_multiplier, steps, target_delta=1e-5):
     if steps <= 0:
         return 0.0
 
-    # Orders of alpha for Rényi divergence optimization
+    # Use the full Gaussian mechanism bound for every step. This deliberately
+    # gives no privacy amplification credit for subsampling: it remains valid
+    # for both client-level releases and minibatch DP-SGD without relying on a
+    # particular sampler-specific accountant.
     orders = [1 + x / 10.0 for x in range(1, 100)] + list(range(12, 64))
     epsilons = []
 
     for alpha in orders:
-        if q >= 1.0:
-            # Standard Gaussian Mechanism RDP: eps(alpha) = alpha / (2 * sigma^2)
-            rdp_per_step = alpha / (2.0 * (noise_multiplier ** 2))
-        else:
-            # Subsampled Gaussian Mechanism RDP bound (Mironov et al. 2019 / Wang et al. 2019)
-            # eps(alpha) <= (q^2 * alpha) / (2 * sigma^2) for small q
-            rdp_per_step = (q ** 2 * alpha) / (2.0 * (noise_multiplier ** 2))
+        rdp_per_step = alpha / (2.0 * (noise_multiplier ** 2))
 
         rdp_total = steps * rdp_per_step
         # Convert RDP to standard (epsilon, delta)-DP

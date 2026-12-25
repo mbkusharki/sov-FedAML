@@ -1,4 +1,6 @@
-torch>=2.0.0
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1+cpu; platform_system == "Linux"
+torch>=2.0.0; platform_system != "Linux"
 numpy>=1.20.0
 scikit-learn>=1.0.0
 matplotlib>=3.5.0
@@ -8,7 +10,8 @@ fastapi>=0.110.0
 uvicorn[standard]>=0.28.0
 pydantic>=2.6.0
 pydantic-settings>=2.2.0
-sqlalchemy>=2.0.28
+sqlalchemy[asyncio]>=2.0.28
+PyJWT[crypto]>=2.8.0
 asyncpg>=0.29.0
 psycopg2-binary>=2.9.9
 python-multipart>=0.0.9

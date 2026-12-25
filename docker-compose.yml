@@ -17,7 +17,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-sov_fedaml_db}
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -46,7 +46,9 @@ services:
       APP_ENV: ${APP_ENV:-development}
       APP_HOST: 0.0.0.0
       APP_PORT: 8000
-      DEBUG: ${DEBUG:-true}
+      DEBUG: ${DEBUG:-false}
+      CORS_ORIGINS: "${CORS_ORIGINS:-*}"
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-*}"
       POSTGRES_USER: ${POSTGRES_USER:-sov_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sov_secure_password_2026}
       POSTGRES_DB: ${POSTGRES_DB:-sov_fedaml_db}
@@ -57,7 +59,10 @@ services:
       ARTIFACTS_DIR: /app/artifacts
       STATIC_DIR: /app/app/static
       TEMPLATES_DIR: /app/app/templates
-      SECRET_KEY: ${SECRET_KEY:-sov_fedaml_super_secret_jwt_key_development_32chars}
+      CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY:-}
+      CLERK_FRONTEND_API_URL: ${CLERK_FRONTEND_API_URL:-}
+      CLERK_ISSUER: ${CLERK_ISSUER:-}
+      CLERK_JWKS_URL: ${CLERK_JWKS_URL:-}
     ports:
       - "${APP_PORT:-8000}:8000"
     volumes:

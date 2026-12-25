@@ -33,9 +33,9 @@ An open-source research benchmark and simulation scaffold for investigating **Fe
    - **Test Set**: Evaluated out-of-sample without threshold snooping.
 
 4. **Formal Composed Differential Privacy Accounting**:
-   - **Sample-Level DP-SGD (Opacus)**: Per-sample gradient clipping $C$ and calibrated noise $\sigma$ with Rényi Differential Privacy (RDP) accounting.
-   - **Client-Level Gaussian Mechanism**: Update delta clipping $||\Delta \mathbf{W}_k||_2 \le C$ with composed RDP budget tracking across communication rounds $R$.
-   - Transparent $(\epsilon, \delta)$-DP reporting without silent non-private fallbacks.
+   - **Sample-Level DP-SGD (Opacus)**: Per-sample gradient clipping $C$ and calibrated noise $\sigma$.
+   - **Client-Level Gaussian Mechanism**: Update delta clipping $||\Delta \mathbf{W}_k||_2 \le C$ with composed privacy accounting across communication rounds $R$.
+   - Epsilon uses conservative full-Gaussian RDP composition with no subsampling amplification. Treat it as a simulation estimate; deployments still need a defined threat model and adjacency definition.
 
 5. **Fair, Unconfounded Baseline Comparisons**:
    - Isolated institutional baselines train locally with identical learning rates, batch sizes, loss functions, and matched local optimization budgets.
@@ -86,3 +86,34 @@ The benchmark automatically generates:
    - **Panel C**: Precision vs. Recall Operational Trajectory.
    - **Panel D**: Dirichlet Non-IID Silo Heterogeneity across Bank Silos A–E.
 2. **`results.json`**: Full round-by-round trajectory, isolated silo baselines, per-seed metrics, and aggregated mean $\pm$ std summary.
+
+---
+
+## Public Deployment
+
+The dashboard supports Clerk sign-in and scopes simulations, model artifacts, statistics, and transaction history to the signed-in Clerk user. Configure email/password sign-up and require email verification in the Clerk Dashboard. The app verifies Clerk session JWTs against the instance JWKS and checks the token issuer and authorized origin.
+
+The repository's `render.yaml` defines a free demo using Render's Docker web service and managed PostgreSQL. Render provides a public service URL and managed TLS; its private network keeps service-to-database traffic off the public internet. [Render web services](https://render.com/docs/web-services), [TLS](https://render.com/docs/tls), [private networking](https://render.com/docs/private-network).
+
+Set these environment variables on the web service:
+
+```text
+APP_ENV=production
+DEBUG=false
+CORS_ORIGINS=["https://YOUR-SERVICE.onrender.com"]
+ALLOWED_HOSTS=["YOUR-SERVICE.onrender.com"]
+DATABASE_URL=<Render internal PostgreSQL URL>
+CLERK_PUBLISHABLE_KEY=<Clerk publishable key>
+CLERK_FRONTEND_API_URL=<Clerk Frontend API URL>
+CLERK_ISSUER=<exact issuer from Clerk session tokens>
+CLERK_JWKS_URL=<Clerk Frontend API URL>/.well-known/jwks.json
+ARTIFACTS_DIR=<persistent disk mount>/artifacts
+```
+
+Render supplies the public service port through `PORT`; the container entrypoint uses it automatically. In Clerk, use a production instance, enable email and password sign-up, require email verification, and add the Render URL as an allowed origin. The frontend API URL is available in the Clerk instance's API keys settings; the JWKS URL is that URL plus `/.well-known/jwks.json`.
+
+The free demo has no persistent disk: model and result files can disappear on restarts or redeploys. Render's free web service sleeps after 15 minutes without traffic, and free PostgreSQL databases expire after 30 days. Use paid compute, a paid database, and persistent storage for a reliable public research service. [Render Free service limits](https://render.com/docs/free).
+
+The free demo uses the Clerk Development instance. Clerk marks Development instances as unsuitable for production and sets a default limit of 100 users. Clerk Production requires a domain you own and can configure in DNS, which is not provided by a Render subdomain alone. [Clerk environments](https://clerk.com/docs/guides/development/managing-environments), [Clerk production setup](https://clerk.com/docs/guides/development/deployment/production).
+
+Public accounts are limited to one active simulation and three simulation submissions per hour, with bounds on run size. The app is a synthetic research demo; it must not be used to make real AML/CFT decisions.

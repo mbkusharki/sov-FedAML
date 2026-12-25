@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse
 
 from app.core.config import settings
@@ -36,6 +37,8 @@ async def lifespan(app: FastAPI):
         logger.info("PostgreSQL database connection and schemas verified.")
     except Exception as e:
         logger.error(f"Warning: Database initialization encountered an issue: {e}")
+        if settings.APP_ENV.lower() == "production":
+            raise
     yield
     logger.info("Shutting down SOV-FEDAML backend services...")
 
@@ -45,8 +48,8 @@ app = FastAPI(
     description="Sovereign Privacy-Preserving Federated AML/CFT Hub with Differential Privacy & PostgreSQL Storage",
     version="1.0.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc"
+    docs_url="/docs" if settings.APP_ENV.lower() != "production" else None,
+    redoc_url="/redoc" if settings.APP_ENV.lower() != "production" else None
 )
 
 # CORS Middleware
@@ -61,6 +64,21 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=settings.ALLOWED_HOSTS if isinstance(settings.ALLOWED_HOSTS, list) else [settings.ALLOWED_HOSTS],
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if settings.APP_ENV.lower() == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
 
 # Ensure static & templates directory exist
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
@@ -82,7 +100,15 @@ async def serve_dashboard(request: Request):
     Renders the interactive SOV-FEDAML Dashboard UI.
     """
     try:
-        return templates.TemplateResponse(request=request, name="dashboard.html")
+        return templates.TemplateResponse(
+            request=request,
+            name="dashboard.html",
+            context={
+                "clerk_publishable_key": settings.CLERK_PUBLISHABLE_KEY,
+                "clerk_frontend_api_url": settings.CLERK_FRONTEND_API_URL.rstrip("/"),
+                "show_api_docs": settings.APP_ENV.lower() != "production",
+            },
+        )
     except Exception:
         # Fallback for older/newer template response signatures
         return templates.TemplateResponse("dashboard.html", {"request": request})

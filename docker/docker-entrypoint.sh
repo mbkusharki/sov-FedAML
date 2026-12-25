@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+APP_PORT="${PORT:-${APP_PORT:-8000}}"
 
 echo "================================================================================"
 echo " Starting SOV-FEDAML Application Container"

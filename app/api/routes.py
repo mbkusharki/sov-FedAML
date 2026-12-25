@@ -1,11 +1,11 @@
 import os
 import uuid
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 import torch
 
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, status
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
@@ -25,8 +25,9 @@ from app.schemas.transaction import (
     TransactionScoreResponse,
     HealthCheckResponse,
 )
-from app.services.federated_runner import run_simulation_task
+from app.services.federated_runner import run_simulation_task_threaded
 from app.services.inference_engine import score_transaction
+from app.services.auth import get_current_user
 
 try:
     import opacus
@@ -70,17 +71,25 @@ async def health_check(db: AsyncSession = Depends(get_db)):
 # System Overview & Aggregate Statistics
 # ==============================================================================
 @router.get("/stats")
-async def get_system_stats(db: AsyncSession = Depends(get_db)):
+async def get_system_stats(
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Returns aggregated system benchmark statistics stored across PostgreSQL.
     """
-    total_simulations = (await db.execute(select(func.count(Simulation.id)))).scalar() or 0
+    owner_id = current_user["id"]
+    total_simulations = (await db.execute(select(func.count(Simulation.id)).where(Simulation.owner_id == owner_id))).scalar() or 0
     completed_simulations = (
-        await db.execute(select(func.count(Simulation.id)).where(Simulation.status == SimulationStatus.COMPLETED))
+        await db.execute(select(func.count(Simulation.id)).where(
+            Simulation.status == SimulationStatus.COMPLETED, Simulation.owner_id == owner_id
+        ))
     ).scalar() or 0
-    total_audits = (await db.execute(select(func.count(TransactionAudit.id)))).scalar() or 0
+    total_audits = (await db.execute(select(func.count(TransactionAudit.id)).where(TransactionAudit.owner_id == owner_id))).scalar() or 0
     flagged_audits = (
-        await db.execute(select(func.count(TransactionAudit.id)).where(TransactionAudit.is_flagged == True))
+        await db.execute(select(func.count(TransactionAudit.id)).where(
+            TransactionAudit.is_flagged == True, TransactionAudit.owner_id == owner_id
+        ))
     ).scalar() or 0
 
     return {
@@ -156,13 +165,34 @@ async def get_bank_taxonomy():
 async def create_simulation(
     request: SimulationCreateRequest,
     background_tasks: BackgroundTasks,
+    current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
     Initiates a new SOV-FEDAML federated training simulation run or multi-seed benchmark.
     """
+    owner_id = current_user["id"]
+    active_count = (await db.execute(select(func.count(Simulation.id)).where(
+        Simulation.owner_id == owner_id,
+        Simulation.status.in_([SimulationStatus.PENDING, SimulationStatus.RUNNING]),
+    ))).scalar() or 0
+    if active_count:
+        raise HTTPException(status_code=429, detail="You already have a simulation running")
+    global_active = (await db.execute(select(func.count(Simulation.id)).where(
+        Simulation.status.in_([SimulationStatus.PENDING, SimulationStatus.RUNNING]),
+    ))).scalar() or 0
+    if global_active >= 2:
+        raise HTTPException(status_code=429, detail="The public demo is at capacity; try again later")
+    recent_count = (await db.execute(select(func.count(Simulation.id)).where(
+        Simulation.owner_id == owner_id,
+        Simulation.created_at >= datetime.now(timezone.utc) - timedelta(hours=1),
+    ))).scalar() or 0
+    if recent_count >= 3:
+        raise HTTPException(status_code=429, detail="Simulation limit reached; try again later")
+
     sim = Simulation(
         id=str(uuid.uuid4()),
+        owner_id=owner_id,
         name=request.name,
         status=SimulationStatus.PENDING,
         seeds=request.seeds,
@@ -183,34 +213,39 @@ async def create_simulation(
     await db.refresh(sim)
 
     # Schedule background execution
-    background_tasks.add_task(run_simulation_task, sim.id)
+    background_tasks.add_task(run_simulation_task_threaded, sim.id)
 
     return sim
 
 
 @router.get("/simulations", response_model=List[SimulationResponse])
 async def list_simulations(
-    skip: int = 0,
-    limit: int = 20,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
     Lists historical federated AML simulations.
     """
-    stmt = select(Simulation).order_by(desc(Simulation.created_at)).offset(skip).limit(limit)
+    stmt = select(Simulation).where(Simulation.owner_id == current_user["id"]).order_by(desc(Simulation.created_at)).offset(skip).limit(limit)
     result = await db.execute(stmt)
     simulations = result.scalars().all()
     return simulations
 
 
 @router.get("/simulations/{simulation_id}", response_model=SimulationDetailResponse)
-async def get_simulation(simulation_id: str, db: AsyncSession = Depends(get_db)):
+async def get_simulation(
+    simulation_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Retrieves full details, rounds convergence metrics, and bank silo statistics for a simulation.
     """
     stmt = (
         select(Simulation)
-        .where(Simulation.id == simulation_id)
+        .where(Simulation.id == simulation_id, Simulation.owner_id == current_user["id"])
         .options(
             selectinload(Simulation.rounds_data),
             selectinload(Simulation.bank_silos),
@@ -224,11 +259,18 @@ async def get_simulation(simulation_id: str, db: AsyncSession = Depends(get_db))
 
 
 @router.delete("/simulations/{simulation_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_simulation(simulation_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_simulation(
+    simulation_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Deletes a simulation record and its related database entries.
     """
-    sim = await db.get(Simulation, simulation_id)
+    result = await db.execute(select(Simulation).where(
+        Simulation.id == simulation_id, Simulation.owner_id == current_user["id"]
+    ))
+    sim = result.scalar_one_or_none()
     if not sim:
         raise HTTPException(status_code=404, detail="Simulation not found")
 
@@ -247,36 +289,43 @@ async def delete_simulation(simulation_id: str, db: AsyncSession = Depends(get_d
 
 
 @router.get("/simulations/{simulation_id}/plot")
-async def get_simulation_plot(simulation_id: str, db: AsyncSession = Depends(get_db)):
+async def get_simulation_plot(
+    simulation_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Returns the generated 4-panel 300 DPI publication figure.
     """
+    sim = await db.scalar(select(Simulation).where(
+        Simulation.id == simulation_id, Simulation.owner_id == current_user["id"]
+    ))
+    if not sim:
+        raise HTTPException(status_code=404, detail="Simulation not found")
     plot_path = os.path.join(settings.ARTIFACTS_DIR, f"{simulation_id}_experiment_results.png")
-    if not os.path.exists(plot_path):
-        # Fallback to default workspace figure if exists
-        fallback = os.path.join(settings.ARTIFACTS_DIR, "experiment_results.png")
-        if os.path.exists(fallback):
-            plot_path = fallback
-        elif os.path.exists("experiment_results.png"):
-            plot_path = "experiment_results.png"
-        else:
-            raise HTTPException(status_code=404, detail="Visualization plot not yet generated or found")
+    if not os.path.isfile(plot_path):
+        raise HTTPException(status_code=404, detail="Visualization plot not yet generated")
 
     return FileResponse(plot_path, media_type="image/png", filename=f"sov_fedaml_{simulation_id}.png")
 
 
 @router.get("/simulations/{simulation_id}/json")
-async def get_simulation_json(simulation_id: str, db: AsyncSession = Depends(get_db)):
+async def get_simulation_json(
+    simulation_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Returns the structured evaluation JSON containing round histories and statistical bands.
     """
+    sim = await db.scalar(select(Simulation).where(
+        Simulation.id == simulation_id, Simulation.owner_id == current_user["id"]
+    ))
+    if not sim:
+        raise HTTPException(status_code=404, detail="Simulation not found")
     json_path = os.path.join(settings.ARTIFACTS_DIR, f"{simulation_id}_results.json")
-    if not os.path.exists(json_path):
-        fallback = "results.json"
-        if os.path.exists(fallback):
-            json_path = fallback
-        else:
-            raise HTTPException(status_code=404, detail="Results JSON not found")
+    if not os.path.isfile(json_path):
+        raise HTTPException(status_code=404, detail="Results JSON not found")
 
     return FileResponse(json_path, media_type="application/json", filename=f"sov_fedaml_{simulation_id}.json")
 
@@ -287,6 +336,7 @@ async def get_simulation_json(simulation_id: str, db: AsyncSession = Depends(get
 @router.post("/inference/score", response_model=TransactionScoreResponse)
 async def evaluate_transaction(
     request: TransactionScoreRequest,
+    current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -294,21 +344,49 @@ async def evaluate_transaction(
     the compliance audit trail in PostgreSQL.
     """
     tx_ref = request.transaction_ref or f"TX-{uuid.uuid4().hex[:8].upper()}"
+    model_simulation_id = request.simulation_id
+
+    if model_simulation_id:
+        owned_sim = await db.scalar(select(Simulation.id).where(
+            Simulation.id == model_simulation_id,
+            Simulation.owner_id == current_user["id"],
+            Simulation.status == SimulationStatus.COMPLETED,
+        ))
+        if not owned_sim:
+            raise HTTPException(status_code=404, detail="Completed simulation not found")
+    elif settings.APP_ENV.lower() == "production":
+        model_simulation_id = await db.scalar(
+            select(Simulation.id)
+            .where(
+                Simulation.owner_id == current_user["id"],
+                Simulation.status == SimulationStatus.COMPLETED,
+            )
+            .order_by(desc(Simulation.completed_at))
+            .limit(1)
+        )
+        if not model_simulation_id:
+            raise HTTPException(status_code=409, detail="Run a simulation before scoring transactions")
 
     # Perform ML risk classification
-    eval_result = score_transaction(
-        features=request.features,
-        typology_preset=request.typology_preset,
-        amount=request.amount,
-        channel=request.channel,
-        jurisdiction=request.jurisdiction,
-        simulation_id=request.simulation_id
-    )
+    try:
+        eval_result = score_transaction(
+            features=request.features,
+            typology_preset=request.typology_preset,
+            amount=request.amount,
+            channel=request.channel,
+            jurisdiction=request.jurisdiction,
+            simulation_id=model_simulation_id
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     # Persist transaction audit record
     audit_record = TransactionAudit(
         id=str(uuid.uuid4()),
-        simulation_id=request.simulation_id,
+        owner_id=current_user["id"],
+        simulation_id=model_simulation_id,
         transaction_ref=tx_ref,
         amount=request.amount,
         channel=request.channel,
@@ -343,13 +421,14 @@ async def evaluate_transaction(
 
 @router.get("/inference/history", response_model=List[TransactionScoreResponse])
 async def list_transaction_history(
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=100),
+    current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
     Returns recent AML risk evaluation audit logs from PostgreSQL.
     """
-    stmt = select(TransactionAudit).order_by(desc(TransactionAudit.timestamp)).limit(limit)
+    stmt = select(TransactionAudit).where(TransactionAudit.owner_id == current_user["id"]).order_by(desc(TransactionAudit.timestamp)).limit(limit)
     result = await db.execute(stmt)
     audits = result.scalars().all()
 

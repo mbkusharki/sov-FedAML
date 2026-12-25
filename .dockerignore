@@ -18,6 +18,11 @@ coverage.xml
 *.log
 .pytest_cache/
 .git
+.env
+.env.*
+!.env.example
+.clerk/
+artifacts/
 .gitignore
 .dockerignore
 .idea
